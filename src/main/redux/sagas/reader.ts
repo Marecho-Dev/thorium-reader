@@ -37,6 +37,34 @@ const filename_ = "readium-desktop:main:saga:reader";
 const debug = debug_(filename_);
 debug("_");
 
+const pendingReaderOpenPublicationIdentifiers = new Set<string>();
+
+function* focusExistingReaderWindow(publicationIdentifier: string): SagaGenerator<boolean> {
+
+    const readers = yield* selectTyped((state: RootState) => state.win.session.reader);
+
+    for (const windowIdentifier in readers) {
+        if (readers[windowIdentifier]?.publicationIdentifier !== publicationIdentifier) {
+            continue;
+        }
+
+        const readerWindow = yield* callTyped(() => getReaderWindowFromDi(windowIdentifier));
+        if (!readerWindow || readerWindow.isDestroyed() || readerWindow.webContents.isDestroyed()) {
+            continue;
+        }
+
+        if (readerWindow.isMinimized()) {
+            readerWindow.restore();
+        }
+        readerWindow.show();
+        readerWindow.focus();
+        debug(`Focused existing reader window winId=${windowIdentifier} for pubId=${publicationIdentifier}`);
+        return true;
+    }
+
+    return false;
+}
+
 function* readerFullscreenRequest(action: readerActions.fullScreenRequest.TAction) {
 
     const sender = action.sender;
@@ -129,7 +157,18 @@ function* readerOpenRequest(action: readerActions.openRequest.TAction) {
 
     assertUUIDv4(publicationIdentifier);
 
-    let manifestUrl: string;
+    if (yield* focusExistingReaderWindow(publicationIdentifier)) {
+        return;
+    }
+
+    if (pendingReaderOpenPublicationIdentifiers.has(publicationIdentifier)) {
+        debug(`Reader open already pending for pubId=${publicationIdentifier}; ignoring duplicate request`);
+        return;
+    }
+
+    pendingReaderOpenPublicationIdentifiers.add(publicationIdentifier);
+
+    let manifestUrl: string | undefined;
     try {
         manifestUrl = yield* callTyped(streamerOpenPublicationAndReturnManifestUrl, publicationIdentifier);
 
@@ -158,54 +197,62 @@ function* readerOpenRequest(action: readerActions.openRequest.TAction) {
             );
         }
 
+    } finally {
+        if (!manifestUrl) {
+            pendingReaderOpenPublicationIdentifiers.delete(publicationIdentifier);
+        }
     }
 
     if (manifestUrl) {
+        try {
 
-        // const reduxState: Partial<IReaderStateReaderPersistence> = yield* selectTyped(
-        //     (state: RootState) =>
-        //         state.win.registry.reader[publicationIdentifier]?.reduxState || {},
-        // );
+            // const reduxState: Partial<IReaderStateReaderPersistence> = yield* selectTyped(
+            //     (state: RootState) =>
+            //         state.win.registry.reader[publicationIdentifier]?.reduxState || {},
+            // );
 
-        // session always enabled
-        // const sessionIsEnabled = yield* selectTyped(
-        //     (state: RootState) => state.session.state,
-        // );
-        // if (!sessionIsEnabled) {
-        //     const reduxDefaultConfig = yield* selectTyped(
-        //         (state: RootState) => state.reader.defaultConfig,
-        //     );
-        //     reduxState.config = reduxDefaultConfig;
-        // }
+            // session always enabled
+            // const sessionIsEnabled = yield* selectTyped(
+            //     (state: RootState) => state.session.state,
+            // );
+            // if (!sessionIsEnabled) {
+            //     const reduxDefaultConfig = yield* selectTyped(
+            //         (state: RootState) => state.reader.defaultConfig,
+            //     );
+            //     reduxState.config = reduxDefaultConfig;
+            // }
 
-        // const winBound = yield* callTyped(getWinBound, publicationIdentifier);
+            // const winBound = yield* callTyped(getWinBound, publicationIdentifier);
 
-        // const readers = yield* selectTyped(
-        //     (state: RootState) => state.win.session.reader,
-        // );
-        // const readersArray = ObjectValues(readers);
+            // const readers = yield* selectTyped(
+            //     (state: RootState) => state.win.session.reader,
+            // );
+            // const readersArray = ObjectValues(readers);
 
-        const mode = yield* selectTyped((state: RootState) => state.mode);
-        if (mode === ReaderMode.Attached) {
-            try {
-                const libWin = getLibraryWindowFromDi();
-                if (libWin && !libWin.isDestroyed() && !libWin.webContents.isDestroyed()) {
-                    libWin.hide();
+            const mode = yield* selectTyped((state: RootState) => state.mode);
+            if (mode === ReaderMode.Attached) {
+                try {
+                    const libWin = getLibraryWindowFromDi();
+                    if (libWin && !libWin.isDestroyed() && !libWin.webContents.isDestroyed()) {
+                        libWin.hide();
+                    }
+                } catch (_err) {
+                    debug("library can't be loaded from di");
                 }
-            } catch (_err) {
-                debug("library can't be loaded from di");
             }
+
+            const windowIdentifier = uuidv4();
+            yield* callTyped(createReaderWindow,
+                publicationIdentifier,
+                manifestUrl,
+                windowIdentifier,
+                // winBound,
+                // reduxState,
+            );
+
+        } finally {
+            pendingReaderOpenPublicationIdentifiers.delete(publicationIdentifier);
         }
-
-        const windowIdentifier = uuidv4();
-        yield* callTyped(createReaderWindow,
-            publicationIdentifier,
-            manifestUrl,
-            windowIdentifier,
-            // winBound,
-            // reduxState,
-        );
-
     }
 }
 

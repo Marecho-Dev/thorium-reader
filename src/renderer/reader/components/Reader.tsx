@@ -50,6 +50,7 @@ import {
 } from "readium-desktop/renderer/common/keyboard";
 import ReaderFooter from "readium-desktop/renderer/reader/components/ReaderFooter";
 import ReaderHeader from "readium-desktop/renderer/reader/components/ReaderHeader";
+import { BookTalkPanel } from "readium-desktop/renderer/reader/components/BookTalkPanel";
 import {
     TKeyboardEventOnAnchor, TMouseEventOnAnchor,
     TMouseEventOnSpan,
@@ -1180,6 +1181,20 @@ class Reader extends React.Component<IProps, IState> {
                     isRTLFlip={this.isRTLFlip}
                     publicationView={this.props.publicationView}
 
+                        />
+                        : <></>
+                    }
+                    {!this.state.zenMode ?
+                        <BookTalkPanel
+                            currentLocation={this.props.isDivina || this.props.isPdf ? this.props.locator : this.state.currentLocation}
+                            divinaContinousEqualTrue={this.state.divinaContinousEqualTrue}
+                            divinaNumberOfPages={this.state.divinaNumberOfPages}
+                            isDivina={this.props.isDivina}
+                            isPdf={this.props.isPdf}
+                            pdfNumberOfPages={this.state.pdfPlayerNumberOfPages}
+                            publicationIdentifier={this.props.pubId}
+                            publicationView={this.props.publicationView}
+                            r2Publication={this.props.r2Publication}
                         />
                         : <></>
                     }
